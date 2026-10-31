@@ -1,0 +1,56 @@
+{{template "header" (dict "Title" .Data.Title "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<div class="grid">
+  <div>
+    {{if .HasCover}}<img class="book-cover" src="/books/{{.ID}}/cover" alt="Cover of {{.Title}}">{{else}}<div class="cover-placeholder book-cover"></div>{{end}}
+  </div>
+  <div>
+    <hgroup>
+      <h2>{{.Title}}</h2>
+      <p>{{range $i, $a := .Authors}}{{if $i}}, {{end}}<a href="/?author={{$a}}">{{$a}}</a>{{end}}</p>
+    </hgroup>
+    {{if .Series}}<p>{{.Series}}{{if .SeriesIndex}} #{{.SeriesIndex}}{{end}}</p>{{end}}
+    <p class="muted">
+      {{if .Publisher}}{{.Publisher}}{{end}}{{if .PubDate}} · {{.PubDate}}{{end}}{{if .Language}} · {{.Language}}{{end}}{{if .ISBN}} · ISBN {{.ISBN}}{{end}}
+      · {{printf "%.1f" (div .FileSize 1048576.0)}} MB
+    </p>
+    <p>
+      <span class="badge {{.Status}}">{{.Status}}</span>
+      {{if gt .Progress 0.0}} <span class="muted">{{pct .Progress}} read</span>{{end}}
+      {{if .OnShelf}} <span class="badge">on shelf</span>{{end}}
+    </p>
+
+    <div class="inline">
+      <form method="post" action="/books/{{.ID}}/shelf" class="inline">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        {{if .OnShelf}}<input type="hidden" name="action" value="remove"><button class="secondary">Remove from shelf</button>
+        {{else}}<input type="hidden" name="action" value="add"><button>Add to shelf</button>{{end}}
+      </form>
+      <form method="post" action="/books/{{.ID}}/status" class="inline">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        {{if ne .Status "unread"}}<button class="secondary outline" name="status" value="unread">Mark unread</button>{{end}}
+        {{if ne .Status "reading"}}<button class="secondary outline" name="status" value="reading">Mark reading</button>{{end}}
+        {{if ne .Status "finished"}}<button class="secondary outline" name="status" value="finished">Mark finished</button>{{end}}
+      </form>
+    </div>
+    <p>
+      <a href="/books/{{.ID}}/file" role="button" class="outline">Download EPUB</a>
+      <a href="/books/{{.ID}}/edit" role="button" class="outline secondary">Edit</a>
+    </p>
+    {{if .Description}}<p>{{.Description}}</p>{{end}}
+    {{if .Identifiers}}<p class="muted">{{range $k, $v := .Identifiers}}{{$k}}: {{$v}} {{end}}</p>{{end}}
+    <p class="muted">Hash {{.FileHash}} · added {{fmtTime .Created}}</p>
+
+    <details>
+      <summary>Delete</summary>
+      <form method="post" action="/books/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <p>Removes the file and every user's progress and status for it. Devices keep their copies but stop syncing.</p>
+        <button class="contrast">Delete {{.Title}}</button>
+      </form>
+    </details>
+  </div>
+</div>
+{{end}}
+{{template "footer"}}

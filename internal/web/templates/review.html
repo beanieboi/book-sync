@@ -1,0 +1,35 @@
+{{template "header" (dict "Title" "Review upload" "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<hgroup>
+  <h2>Review {{.Staging.Filename}}</h2>
+  <p>What you confirm here is written into the file. Afterwards the file never changes (metadata edits stay in the catalog).</p>
+</hgroup>
+<div class="grid">
+  <div>
+    <form method="post" action="/upload/{{.Staging.ID}}" id="edit">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      {{template "fields" .Form}}
+      <label>Cover URL, empty keeps the file's cover <input type="url" name="cover_url" id="f-cover_url" value="{{.CoverURL}}"></label>
+      <img id="cover-preview" alt="" src="{{if .CoverURL}}{{.CoverURL}}{{else if .Staging.HasCover}}/upload/{{.Staging.ID}}/cover{{end}}" style="max-height: 200px;{{if and (not .CoverURL) (not .Staging.HasCover)}} display:none{{end}}" referrerpolicy="no-referrer">
+      <div class="inline">
+        <button type="submit">Add to library</button>
+      </div>
+    </form>
+    <form method="post" action="/upload/{{.Staging.ID}}/discard">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <button class="secondary outline">Discard upload</button>
+    </form>
+  </div>
+  <div>
+    <h4>In the file</h4>
+    <p><strong>{{.Current.Title}}</strong>{{if .Current.Authors}} · {{join .Current.Authors ", "}}{{end}}<br>
+    <small class="muted">{{.Current.Publisher}}{{if .Current.PubDate}} · {{.Current.PubDate}}{{end}}{{if .Current.Language}} · {{.Current.Language}}{{end}}{{if .Current.ISBN}} · ISBN {{.Current.ISBN}}{{end}}</small></p>
+    <h4>Found online</h4>
+    {{range $k, $v := .Errors}}<p class="muted">{{$k}}: {{$v}}</p>{{end}}
+    {{if not .Candidates}}<p class="muted">No results. The form holds the file's own metadata.</p>{{end}}
+    {{template "candidates" .Candidates}}
+  </div>
+</div>
+{{end}}
+{{template "footer"}}

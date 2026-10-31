@@ -1,0 +1,49 @@
+{{template "header" (dict "Title" "Library" "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+{{with .Data}}
+<div class="toolbar">
+  <form method="get" action="/">
+    <input type="search" name="q" placeholder="Title, author or series" value="{{.Query}}">
+    {{if .Status}}<input type="hidden" name="status" value="{{.Status}}">{{end}}
+    {{if .Shelf}}<input type="hidden" name="shelf" value="1">{{end}}
+    <button type="submit">Search</button>
+  </form>
+  <a href="/" {{if and (not .Status) (not .Shelf) (not .Author)}}aria-current="page"{{end}}>All</a>
+  <a href="/?shelf=1" {{if .Shelf}}aria-current="page"{{end}}>Shelf</a>
+  <a href="/?status=reading" {{if eq .Status "reading"}}aria-current="page"{{end}}>Reading</a>
+  <a href="/?status=unread" {{if eq .Status "unread"}}aria-current="page"{{end}}>Unread</a>
+  <a href="/?status=finished" {{if eq .Status "finished"}}aria-current="page"{{end}}>Finished</a>
+</div>
+
+{{if .Author}}<p class="muted">Books by <strong>{{.Author}}</strong> · <a href="/">clear</a></p>{{end}}
+<p class="muted">{{.Total}} book{{if ne .Total 1}}s{{end}}</p>
+
+{{if not .Books}}
+  <article>Nothing here. <a href="/upload">Upload an EPUB</a>.</article>
+{{end}}
+
+<div class="covers">
+{{range .Books}}
+  <article>
+    <a href="/books/{{.ID}}">
+      {{if .HasThumb}}<img src="/books/{{.ID}}/thumb" alt="" loading="lazy">{{else}}<div class="cover-placeholder"></div>{{end}}
+    </a>
+    <p class="title"><a href="/books/{{.ID}}">{{.Title}}</a></p>
+    <p class="author">{{.AuthorLine}}</p>
+    {{if ne .Status "unread"}}<span class="badge {{.Status}}">{{.Status}}</span>{{end}}
+    {{if .OnShelf}}<span class="badge">shelf</span>{{end}}
+    {{if gt .Progress 0.0}}<progress value="{{.Progress}}" max="1"></progress>{{end}}
+  </article>
+{{end}}
+</div>
+
+{{if gt .Pages 1}}
+<nav aria-label="pages">
+  <ul>
+    {{if gt .Page 1}}<li><a href="?q={{.Query}}&status={{.Status}}&shelf={{.Shelf}}&author={{.Author}}&page={{sub .Page 1}}">‹ previous</a></li>{{end}}
+    <li class="muted">page {{.Page}} of {{.Pages}}</li>
+    {{if lt .Page .Pages}}<li><a href="?q={{.Query}}&status={{.Status}}&shelf={{.Shelf}}&author={{.Author}}&page={{add .Page 1}}">next ›</a></li>{{end}}
+  </ul>
+</nav>
+{{end}}
+{{end}}
+{{template "footer"}}

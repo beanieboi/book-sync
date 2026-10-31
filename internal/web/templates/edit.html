@@ -1,0 +1,34 @@
+{{template "header" (dict "Title" (printf "Edit %s" .Data.Book.Title) "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<hgroup>
+  <h2>Edit <a href="/books/{{.Book.ID}}">{{.Book.Title}}</a></h2>
+  <p>Changes apply to the catalog and the web interface. The EPUB file itself does not change.</p>
+</hgroup>
+<div class="grid">
+  <div>
+    <form method="post" action="/books/{{.Book.ID}}/edit" enctype="multipart/form-data" id="edit">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      {{template "fields" .Form}}
+      <label>New cover, JPEG or PNG <input type="file" name="cover" accept="image/jpeg,image/png"></label>
+      <label>or cover URL <input type="url" name="cover_url" id="f-cover_url" placeholder="https://"></label>
+      <img id="cover-preview" alt="" style="display:none; max-height: 200px" referrerpolicy="no-referrer">
+      <div class="inline">
+        <button type="submit">Save</button>
+        <button type="submit" class="secondary" formaction="/books/{{.Book.ID}}/lookup">Look up metadata</button>
+        <label class="inline"><input type="checkbox" name="ignore_isbn" value="1"> ignore ISBN</label>
+      </div>
+    </form>
+  </div>
+  <div>
+    {{if .Book.HasCover}}<img class="book-cover" src="/books/{{.Book.ID}}/cover" alt="Current cover">{{end}}
+    {{if .Searched}}
+      <h4>Candidates</h4>
+      {{range $k, $v := .Errors}}<p class="muted">{{$k}}: {{$v}}</p>{{end}}
+      {{if not .Candidates}}<p class="muted">No results.</p>{{end}}
+      {{template "candidates" .Candidates}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{template "footer"}}

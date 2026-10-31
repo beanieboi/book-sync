@@ -1,0 +1,60 @@
+{{template "header" (dict "Title" "Devices" "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<hgroup>
+  <h2>Devices</h2>
+  <p>Each reader gets its own password. It works for the OPDS catalog and for progress sync, with your username.</p>
+</hgroup>
+
+{{if .NewPassword}}
+<article>
+  <header><strong>{{.NewLabel}}</strong> · shown once, write it down now</header>
+  <p class="pw"><code>{{.NewPassword}}</code></p>
+</article>
+{{end}}
+
+<form method="post" action="/devices">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <fieldset role="group">
+    <input type="text" name="label" placeholder="Label, e.g. Kobo" maxlength="64">
+    <button type="submit">New device password</button>
+  </fieldset>
+</form>
+
+<table>
+  <thead><tr><th>Device</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <tbody>
+  {{range .Devices}}
+    <tr>
+      <td>{{.Label}}</td>
+      <td>{{fmtTime .Created}}</td>
+      <td>{{fmtTime .LastUsed}}</td>
+      <td><form method="post" action="/devices/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="secondary outline">Revoke</button></form></td>
+    </tr>
+  {{else}}
+    <tr><td colspan="4" class="muted">No devices yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+
+<h4>Reader setup</h4>
+<table>
+  <tr><td>OPDS catalog</td><td><code>{{.BaseURL}}/opds</code></td></tr>
+  <tr><td>Sync server (KOReader custom sync server, CrossPoint sync URL)</td><td><code>{{.BaseURL}}/kosync</code></td></tr>
+  <tr><td>Username</td><td><code>{{$.User.Name}}</code></td></tr>
+  <tr><td>CrossPoint</td><td>Server Type <strong>KoSync</strong>, Document Matching <strong>Binary</strong></td></tr>
+  <tr><td>KOReader</td><td>Document matching method <strong>binary</strong> (the default)</td></tr>
+</table>
+
+{{if .Unmatched}}
+<h4>Progress for unknown files</h4>
+<p class="muted">A device sent progress for a document that matches no book: a sideloaded file, or a reader set to filename matching.</p>
+<table>
+  <thead><tr><th>Document</th><th>Device</th><th>Progress</th><th>When</th></tr></thead>
+  <tbody>
+  {{range .Unmatched}}<tr><td><code>{{.Document}}</code></td><td>{{.Device}}</td><td>{{pct .Pct}}</td><td>{{fmtTime .Timestamp}}</td></tr>{{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
+{{template "footer"}}

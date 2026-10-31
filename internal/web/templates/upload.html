@@ -1,0 +1,12 @@
+{{template "header" (dict "Title" "Upload" "User" .User "CSRF" .CSRF "Flash" .Flash)}}
+<hgroup>
+  <h2>Upload an EPUB</h2>
+  <p>The file is read, its metadata looked up, and you review the result before it joins the library.</p>
+</hgroup>
+<form method="post" action="/upload" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>EPUB <input type="file" name="epub" accept=".epub,application/epub+zip" required></label>
+  <label>Cover, optional, JPEG or PNG <input type="file" name="cover" accept="image/jpeg,image/png"></label>
+  <button type="submit">Upload and look up</button>
+</form>
+{{template "footer"}}

@@ -1,0 +1,120 @@
+# Reference deploy workflow for Forgejo Actions (Codeberg or self-hosted),
+# ADR 0020. Place it at .forgejo/workflows/deploy.yaml.
+#
+# Set the repository variable RUNTIME_DEPLOY_URL (Settings, Actions,
+# Variables) to the deploy URL origin the operator gives you (`runtime info`),
+# e.g. https://deploy.example.org. It is a plain variable, not a secret. The
+# identity token Forgejo issues to this job proves which repository and ref
+# built the closure; the runtime verifies it against the forge's public keys.
+# When the runner shares a network with the runtime, the optional variable
+# RUNTIME_DEPLOY_ENDPOINT (e.g. http://apps.internal:8080) makes the upload
+# go there directly instead of out through the load balancer (ADR 0023).
+#
+# The job runs in the nixos/nix image, so Nix needs no installation. That
+# image has no Node, so actions/checkout cannot run; the first step clones
+# the repository with git instead, using the FORGEJO_* variables Forgejo
+# injects into every step (server URL, repository, commit, job token). The
+# application name defaults to the repository name.
+# The first run of a new repository ends with 403 and a pending request id by
+# design: the operator approves it once (`runtime approve <id> --hostname ...`),
+# then re-runs the job.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: docker
+    container:
+      image: docker.io/nixos/nix:2.34.1
+    # Forgejo issues identity tokens only when asked (ADR 0004).
+    enable-openid-connect: true
+    steps:
+      - name: Check out
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 origin "$FORGEJO_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Prepare Nix
+        run: |
+          set -euo pipefail
+          echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
+          # Installing into the image's profile replaces it, so curl has to be
+          # named again or it vanishes.
+          nix-env -iA nixpkgs.jq nixpkgs.curl >/dev/null
+
+      - name: Build the default package
+        id: build
+        run: |
+          set -euo pipefail
+          out=$(nix build .#default --no-link --print-out-paths)
+          echo "store_path=$out" >> "$FORGEJO_OUTPUT"
+          echo "built $out"
+
+      - name: Export the closure
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/closure
+          nix copy --to 'file:///tmp/closure?compression=zstd' "${{ steps.build.outputs.store_path }}"
+          tar -C /tmp/closure -cf /tmp/closure.tar .
+          ls -l /tmp/closure.tar
+
+      - name: Request an identity token for the runtime
+        id: token
+        run: |
+          set -euo pipefail
+          aud="${{ vars.RUNTIME_DEPLOY_URL }}"
+          aud="${aud%/}"
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -r .value)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$FORGEJO_OUTPUT"
+
+      - name: Deploy
+        env:
+          RUNTIME_APP: ${{ forgejo.event.repository.name }}
+          RUNTIME_TOKEN: ${{ steps.token.outputs.token }}
+          STORE_PATH: ${{ steps.build.outputs.store_path }}
+          # Where to post. Runners on the runtime's own network set
+          # RUNTIME_DEPLOY_ENDPOINT to its internal address (ADR 0023); the
+          # audience above stays the public URL either way.
+          DEPLOY_ENDPOINT: ${{ vars.RUNTIME_DEPLOY_ENDPOINT || vars.RUNTIME_DEPLOY_URL }}
+        run: |
+          set -uo pipefail
+          status=$(curl -sS -o /tmp/response.json -w '%{http_code}' \
+            -X POST "${DEPLOY_ENDPOINT%/}/deploy" \
+            -H "Authorization: Bearer $RUNTIME_TOKEN" \
+            -H "Runtime-App: $RUNTIME_APP" \
+            -H "Runtime-Store-Path: $STORE_PATH" \
+            -H "Content-Type: application/x-tar" \
+            -H "Expect: 100-continue" \
+            --max-time 660 \
+            --data-binary @/tmp/closure.tar)
+          echo "HTTP $status"
+          jq . /tmp/response.json || cat /tmp/response.json
+          case "$status" in
+            200)
+              echo "deployed $RUNTIME_APP generation $(jq -r .generation /tmp/response.json) (noop=$(jq -r .noop /tmp/response.json))"
+              ;;
+            403)
+              echo "::error::not authorised: pending request $(jq -r .pending_id /tmp/response.json); operator: $(jq -r .next /tmp/response.json)"
+              exit 1
+              ;;
+            500)
+              echo "::error::$(jq -r .code /tmp/response.json): $(jq -r .message /tmp/response.json)"
+              echo "--- application log ---"
+              jq -r '.log[]?' /tmp/response.json
+              exit 1
+              ;;
+            *)
+              echo "::error::$(jq -r .code /tmp/response.json 2>/dev/null): $(jq -r .message /tmp/response.json 2>/dev/null)"
+              exit 1
+              ;;
+          esac

@@ -1,0 +1,56 @@
+{{define "header"}}<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · book-sync</title>
+<link rel="stylesheet" href="/static/pico.min.css">
+<style>
+  .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem; }
+  .covers article { margin: 0; padding: 0.5rem; }
+  .covers img, .cover-placeholder { width: 100%; aspect-ratio: 2/3; object-fit: cover; display: block; background: var(--pico-muted-border-color); border-radius: var(--pico-border-radius); }
+  .covers .title { font-size: 0.9rem; margin: 0.4rem 0 0; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .covers .author { font-size: 0.8rem; color: var(--pico-muted-color); margin: 0; }
+  .covers progress { margin: 0.3rem 0 0; height: 4px; }
+  .badge { font-size: 0.7rem; padding: 0.1rem 0.4rem; border-radius: 1rem; background: var(--pico-secondary-background); color: var(--pico-secondary-inverse); }
+  .badge.finished { background: var(--pico-ins-color); }
+  .badge.reading { background: var(--pico-primary-background); }
+  .inline { display: inline; }
+  .inline button { width: auto; display: inline-block; margin: 0 0.2rem 0 0; }
+  .book-cover { max-width: 300px; width: 100%; }
+  .candidate { border-left: 3px solid var(--pico-muted-border-color); padding-left: 1rem; margin-bottom: 1rem; }
+  .candidate img { max-height: 120px; float: right; margin-left: 1rem; }
+  .candidate small { color: var(--pico-muted-color); }
+  .pw { font-size: 1.4rem; letter-spacing: 0.05em; }
+  nav form { margin: 0; }
+  .muted { color: var(--pico-muted-color); }
+  .toolbar { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .toolbar form { display: flex; gap: 0.5rem; margin: 0; flex: 1; }
+  .toolbar input[type=search] { margin: 0; }
+  .toolbar a { white-space: nowrap; }
+  pre.wrap { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header class="container">
+  <nav>
+    <ul>
+      <li><strong><a href="/">book-sync</a></strong></li>
+    </ul>
+    <ul>
+      <li><a href="/">Library</a></li>
+      <li><a href="/upload">Upload</a></li>
+      <li><a href="/devices">Devices</a></li>
+      {{if .User}}<li><form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">{{.User.Name}} · log out</button></form></li>{{end}}
+    </ul>
+  </nav>
+  {{if .Flash}}<article aria-label="message">{{.Flash}}</article>{{end}}
+</header>
+<main class="container">
+{{end}}
+
+{{define "footer"}}
+</main>
+</body>
+</html>
+{{end}}
