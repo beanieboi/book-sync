@@ -112,6 +112,25 @@ func TestListBooksFilters(t *testing.T) {
 	if total != 1 || books[0].ID != a {
 		t.Fatalf("unread: %d", total)
 	}
+	// Activity order: the book synced last comes first, unsynced books after
+	// it, newest added first.
+	books, _, _ = s.ListBooks(ctx, ListQuery{UserID: u.ID, OrderBy: "activity"})
+	if len(books) != 2 || books[0].ID != bID || books[1].ID != a {
+		t.Fatalf("activity without progress: %+v", books)
+	}
+	s.AddAlias(ctx, "old-a", a)
+	s.PutProgress(ctx, u.ID, Progress{Document: "old-a", Progress: "1", Percentage: 0.1, Timestamp: 1000})
+	s.PutProgress(ctx, u.ID, Progress{Document: "b", Progress: "1", Percentage: 0.1, Timestamp: 500})
+	books, _, _ = s.ListBooks(ctx, ListQuery{UserID: u.ID, OrderBy: "activity"})
+	if len(books) != 2 || books[0].ID != a || books[1].ID != bID {
+		t.Fatalf("activity with progress: %+v", books)
+	}
+	other, _ := s.EnsureUser(ctx, "krissi")
+	books, _, _ = s.ListBooks(ctx, ListQuery{UserID: other.ID, OrderBy: "activity"})
+	if books[0].ID != bID {
+		t.Fatalf("activity is per user: %+v", books)
+	}
+
 	books, _, _ = s.ListBooks(ctx, ListQuery{UserID: u.ID, Status: StatusFinished})
 	if len(books) != 1 || books[0].ID != bID || books[0].Status != StatusFinished {
 		t.Fatalf("finished: %+v", books)

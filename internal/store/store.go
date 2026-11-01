@@ -212,7 +212,7 @@ type ListQuery struct {
 	Author  string // exact author name
 	Status  string // unread, reading, finished
 	Shelf   bool   // only the user's shelf
-	OrderBy string // "recent" (default) or "title"
+	OrderBy string // "recent" (default, newest added), "activity" (the user's last sync) or "title"
 	Limit   int
 	Offset  int
 }
@@ -249,14 +249,23 @@ func (s *Store) ListBooks(ctx context.Context, q ListQuery) (books []*Book, tota
 		return nil, 0, err
 	}
 	order := " ORDER BY b.created DESC, b.id DESC"
-	if q.OrderBy == "title" {
+	var orderArgs []any
+	switch q.OrderBy {
+	case "title":
 		order = " ORDER BY b.sort_title COLLATE NOCASE, b.id"
+	case "activity":
+		// The user's last sync for the book, newest first; books never
+		// synced follow, newest added first.
+		lastSync := `(SELECT MAX(p.timestamp) FROM progress p JOIN document_alias a ON a.hash = p.document WHERE p.user_id = ? AND a.book_id = b.id)`
+		order = ` ORDER BY ` + lastSync + ` IS NULL, ` + lastSync + ` DESC, b.created DESC, b.id DESC`
+		orderArgs = []any{q.UserID, q.UserID}
 	}
 	limit := ""
 	if q.Limit > 0 {
 		limit = fmt.Sprintf(" LIMIT %d OFFSET %d", q.Limit, q.Offset)
 	}
 	userArgs := append([]any{q.UserID, q.UserID, q.UserID}, args...)
+	userArgs = append(userArgs, orderArgs...)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+bookCols+`,
 		COALESCE((SELECT status FROM read_status r WHERE r.user_id = ? AND r.book_id = b.id), 'unread'),
 		EXISTS(SELECT 1 FROM shelf s WHERE s.user_id = ? AND s.book_id = b.id),

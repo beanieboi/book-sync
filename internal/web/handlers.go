@@ -45,6 +45,9 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 	default:
 		lq.Status = ""
 	}
+	// Browsing shows what was read last on top; a search or author page is
+	// a list to scan, so it is alphabetical.
+	lq.OrderBy = "activity"
 	if lq.Search != "" || lq.Author != "" {
 		lq.OrderBy = "title"
 	}
