@@ -18,14 +18,53 @@
 # The first run of a new repository ends with 403 and a pending request id by
 # design: the operator approves it once (`runtime approve <id> --hostname ...`),
 # then re-runs the job.
+#
+# The job also runs on pull requests, but there it stops after the build: the
+# export, the token and the deploy happen on pushes to main only. That gives
+# every pull request a check (Renovate waits for it before automerging)
+# without a second workflow. Tests belong in this file as further jobs, with
+# `needs:` on the deploy job, so a failing test blocks the deploy; Forgejo
+# has no workflow_run trigger, so a separate ci workflow could not gate it.
 name: deploy
 
 on:
   push:
     branches: [main]
+  pull_request:
 
 jobs:
+  test:
+    runs-on: docker
+    container:
+      image: docker.io/nixos/nix:2.35.4
+    steps:
+      - name: Check out
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 origin "$FORGEJO_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Prepare Nix
+        run: echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
+
+      - name: Check formatting
+        run: nix develop -c sh -c 'test -z "$(gofmt -l .)"'
+
+      - name: Vet
+        run: nix develop -c go vet ./...
+
+      - name: Test
+        run: nix develop -c go test ./...
+
+      - name: Build
+        run: nix build .#default --no-link --print-out-paths
+
   deploy:
+    needs: [test]
     runs-on: docker
     container:
       image: docker.io/nixos/nix:2.35.4
@@ -59,6 +98,7 @@ jobs:
           echo "built $out"
 
       - name: Export the closure
+        if: forgejo.event_name == 'push'
         run: |
           set -euo pipefail
           rm -rf /tmp/closure
@@ -67,6 +107,7 @@ jobs:
           ls -l /tmp/closure.tar
 
       - name: Request an identity token for the runtime
+        if: forgejo.event_name == 'push'
         id: token
         run: |
           set -euo pipefail
@@ -78,6 +119,7 @@ jobs:
           echo "token=$token" >> "$FORGEJO_OUTPUT"
 
       - name: Deploy
+        if: forgejo.event_name == 'push'
         env:
           RUNTIME_APP: ${{ forgejo.event.repository.name }}
           RUNTIME_TOKEN: ${{ steps.token.outputs.token }}
