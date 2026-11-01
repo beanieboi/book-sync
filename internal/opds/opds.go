@@ -3,6 +3,7 @@
 package opds
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"log"
@@ -148,14 +149,22 @@ func absolutize(f *feed, base string) {
 	}
 }
 
+// write sends the document in one piece with a Content-Length. E-reader HTTP
+// clients cope badly with chunked transfer encoding, which Go would use for a
+// feed streamed past its buffer; a complete body also lets the device show
+// progress and detect a short read. Feeds are at most a page of entries, so
+// buffering is cheap, and no indentation keeps them small.
 func write(w http.ResponseWriter, contentType string, v any) {
-	w.Header().Set("Content-Type", contentType+";charset=utf-8")
-	w.Write([]byte(xml.Header))
-	enc := xml.NewEncoder(w)
-	enc.Indent("", "  ")
-	if err := enc.Encode(v); err != nil {
+	var buf bytes.Buffer
+	buf.WriteString(xml.Header)
+	if err := xml.NewEncoder(&buf).Encode(v); err != nil {
 		log.Printf("opds: encode: %v", err)
+		http.Error(w, "feed encoding failed", http.StatusInternalServerError)
+		return
 	}
+	w.Header().Set("Content-Type", contentType+";charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	w.Write(buf.Bytes())
 }
 
 // ---- feeds ----------------------------------------------------------------

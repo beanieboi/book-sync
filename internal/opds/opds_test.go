@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -75,6 +76,10 @@ func TestChallengeAndFeeds(t *testing.T) {
 	}
 	if w.Header().Get("Cache-Control") != "private, no-cache" {
 		t.Error("per-user feeds must not be cached")
+	}
+	// E-reader clients want a complete body with its length, never chunked.
+	if w.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
+		t.Errorf("Content-Length %q for %d bytes", w.Header().Get("Content-Length"), w.Body.Len())
 	}
 
 	w = get(mux, "/opds/all", "ben", pw)
