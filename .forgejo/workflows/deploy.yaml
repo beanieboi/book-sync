@@ -70,7 +70,7 @@ jobs:
         id: token
         run: |
           set -euo pipefail
-          aud="${{ vars.RUNTIME_DEPLOY_URL }}"
+          aud="${{ vars.RUNTIME_DEPLOY_URL || 'https://deploy.abwesend.com' }}"
           aud="${aud%/}"
           token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -r .value)
@@ -85,7 +85,7 @@ jobs:
           # Where to post. Runners on the runtime's own network set
           # RUNTIME_DEPLOY_ENDPOINT to its internal address (ADR 0023); the
           # audience above stays the public URL either way.
-          DEPLOY_ENDPOINT: ${{ vars.RUNTIME_DEPLOY_ENDPOINT || vars.RUNTIME_DEPLOY_URL }}
+          DEPLOY_ENDPOINT: ${{ vars.RUNTIME_DEPLOY_ENDPOINT || 'http://apps.internal:8080' }}
         run: |
           set -uo pipefail
           status=$(curl -sS -o /tmp/response.json -w '%{http_code}' \
