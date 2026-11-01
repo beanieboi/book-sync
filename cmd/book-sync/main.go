@@ -75,12 +75,9 @@ func serve() error {
 		if devUser == "" {
 			log.Println("warning: OIDC_ISSUER is not set; the web interface cannot log anyone in (set DEV_USER for local development)")
 		} else {
-			allowed[devUser] = true // also for OPDS and kosync device passwords
+			allowed[devUser] = true // nobody else, also not over OPDS and kosync
 			log.Printf("warning: development mode, every browser request runs as %q", devUser)
 		}
-	}
-	if len(allowed) == 0 {
-		log.Println("warning: ALLOWED_USERS is empty; nobody can log in or sync")
 	}
 
 	devices := auth.Devices{Store: st, Allowed: allowed}

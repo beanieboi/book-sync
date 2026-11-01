@@ -18,16 +18,19 @@ Everything comes from the environment (runtime process contract).
 |----------------------|----------------------------------------------------------------------|
 | `PORT`               | Port to listen on, loopback. Default `8080`                           |
 | `STATE_DIR`          | Database, books, covers, staging. Default `dev-state`               |
-| `ALLOWED_USERS`      | Comma-separated usernames allowed to log in and sync                 |
+| `ALLOWED_USERS`      | Optional; comma-separated usernames that restrict access further    |
 | `OIDC_ISSUER`        | Authentik issuer URL, `https://auth.abwesend.com/application/o/<slug>/` |
 | `OIDC_CLIENT_ID`     | Client ID of that application                                        |
 | `OIDC_CLIENT_SECRET` | Its client secret                                                    |
 | `GOOGLE_BOOKS_KEY`   | Optional; enables Google Books as a metadata source                  |
 | `DEV_USER`           | Development only, with no `OIDC_ISSUER`: every browser request runs as this user |
 
-The Authentik provider needs the redirect URI `https://<host>/auth/callback`,
-the `openid` and `profile` scopes, and the usernames in `ALLOWED_USERS` must
-equal the `preferred_username` claim.
+The Authentik provider needs the redirect URI `https://<host>/auth/callback`
+and the `openid` and `profile` scopes. Who may log in is the application's
+group in Authentik; users are created here on first login, named after the
+`preferred_username` claim. `ALLOWED_USERS` is only needed to cut off
+somebody's device passwords, which are checked locally, after removing them
+from the group.
 
 ## Endpoints
 
@@ -50,7 +53,7 @@ once. Both clients use the username and a device password.
 ```
 nix develop            # or: mise install
 go test ./...
-DEV_USER=ben ALLOWED_USERS=ben go run ./cmd/book-sync
+DEV_USER=ben go run ./cmd/book-sync
 ```
 
 The server then runs on http://127.0.0.1:8080 with state in `./dev-state`.

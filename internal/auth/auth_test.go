@@ -60,6 +60,11 @@ func TestDevicePasswordAndDigests(t *testing.T) {
 	if d.FromRequest(ctx, r) != nil {
 		t.Fatal("disallowed user accepted")
 	}
+	// No list: the identity provider decides who exists.
+	d.Allowed = ParseAllowed("")
+	if got := d.FromRequest(ctx, r); got == nil || got.Name != "ben" {
+		t.Fatal("empty allow list rejected an existing user")
+	}
 }
 
 func TestParseIDToken(t *testing.T) {

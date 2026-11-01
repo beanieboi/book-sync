@@ -163,7 +163,7 @@ func (s *Server) currentSession(r *http.Request) (*store.Session, *store.User) {
 		return nil, nil
 	}
 	u, err := s.Store.UserByID(r.Context(), se.UserID)
-	if err != nil || !s.Allowed[u.Name] {
+	if err != nil || !s.Allowed.Permits(u.Name) {
 		return nil, nil
 	}
 	return se, u
@@ -275,7 +275,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	if !s.Allowed[claims.PreferredUsername] {
+	if claims.PreferredUsername == "" {
+		http.Error(w, "login failed: the ID token has no preferred_username (is the profile scope granted?)", http.StatusForbidden)
+		return
+	}
+	if !s.Allowed.Permits(claims.PreferredUsername) {
 		http.Error(w, fmt.Sprintf("user %q is not allowed", claims.PreferredUsername), http.StatusForbidden)
 		return
 	}

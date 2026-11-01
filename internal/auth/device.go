@@ -45,7 +45,11 @@ func Digests(password string) (pwDigest, md5Digest string) {
 	return hex.EncodeToString(pw[:]), hex.EncodeToString(mh[:])
 }
 
-// Allowed is the username allow list from ALLOWED_USERS.
+// Allowed is the optional username allow list from ALLOWED_USERS. Who may
+// log in is decided by the identity provider (the application's group in
+// Authentik); an empty list permits everyone it lets through. A non-empty
+// list restricts further, which also cuts off a removed person's device
+// passwords, since those are checked locally.
 type Allowed map[string]bool
 
 func ParseAllowed(s string) Allowed {
@@ -56,6 +60,11 @@ func ParseAllowed(s string) Allowed {
 		}
 	}
 	return a
+}
+
+// Permits reports whether username may use the service.
+func (a Allowed) Permits(username string) bool {
+	return len(a) == 0 || a[username]
 }
 
 // Devices checks reader credentials against the device table.
@@ -80,7 +89,7 @@ func (d Devices) FromRequest(ctx context.Context, r *http.Request) *store.User {
 }
 
 func (d Devices) check(ctx context.Context, username, secret string, secretIsMD5 bool) *store.User {
-	if !d.Allowed[username] {
+	if !d.Allowed.Permits(username) {
 		return nil
 	}
 	user, err := d.Store.UserByName(ctx, username)
