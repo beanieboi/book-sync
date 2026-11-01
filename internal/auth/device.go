@@ -16,22 +16,26 @@ import (
 	"code.abwesend.com/homelab/book-sync/internal/store"
 )
 
-// Alphabet for device passwords: no ambiguous glyphs, easy on an e-reader
-// keyboard. 5 groups of 5 from 32 symbols is 125 bits.
-const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+// Alphabet for device passwords: lowercase letters only, so nothing needs a
+// shift or symbol layer on an e-reader keyboard, without i, l and o, which
+// are easy to misread. 12 of 23 letters is 54 bits, far beyond what an
+// online guess against the server can reach (ADR 0010).
+const alphabet = "abcdefghjkmnpqrstuvwxyz"
 
-// NewDevicePassword returns a password like "kq7mt-3xbwa-pvhc5-n9rtz-mg2sj".
+const passwordLength = 12
+
+// NewDevicePassword returns a password like "kqmtxbwapvhc".
 func NewDevicePassword() string {
-	b := make([]byte, 25)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
 	var sb strings.Builder
-	for i, x := range b {
-		if i > 0 && i%5 == 0 {
-			sb.WriteByte('-')
+	b := make([]byte, 1)
+	for sb.Len() < passwordLength {
+		if _, err := rand.Read(b); err != nil {
+			panic(err)
 		}
-		sb.WriteByte(alphabet[int(x)%len(alphabet)])
+		// Rejection sampling keeps every letter equally likely.
+		if int(b[0]) < 256-256%len(alphabet) {
+			sb.WriteByte(alphabet[int(b[0])%len(alphabet)])
+		}
 	}
 	return sb.String()
 }

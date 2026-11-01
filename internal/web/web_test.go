@@ -89,7 +89,7 @@ func TestPagesRender(t *testing.T) {
 		t.Errorf("add device: %d", w.Code)
 	}
 	body := do("GET", "/devices", nil).Body.String()
-	if !strings.Contains(body, "shown once") || !regexp.MustCompile(`<code>[a-z0-9]{5}(-[a-z0-9]{5}){4}</code>`).MatchString(body) {
+	if !strings.Contains(body, "shown once") || !regexp.MustCompile(`<code>[a-z]{12}</code>`).MatchString(body) {
 		t.Errorf("password not shown: %s", body)
 	}
 	if strings.Contains(do("GET", "/devices", nil).Body.String(), "shown once") {

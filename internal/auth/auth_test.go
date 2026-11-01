@@ -14,7 +14,7 @@ import (
 
 func TestDevicePasswordAndDigests(t *testing.T) {
 	pw := NewDevicePassword()
-	if len(pw) != 29 || strings.Count(pw, "-") != 4 {
+	if len(pw) != 12 || strings.Trim(pw, alphabet) != "" {
 		t.Fatalf("password %q", pw)
 	}
 	if NewDevicePassword() == pw {
