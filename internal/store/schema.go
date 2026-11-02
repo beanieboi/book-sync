@@ -60,6 +60,51 @@ CREATE TABLE IF NOT EXISTS progress (
 	PRIMARY KEY (user_id, document)
 );
 
+-- What clients say about a document, per user (ADR 0013). A document's hash
+-- may match no book, so this is not a column on books.
+CREATE TABLE IF NOT EXISTS document_meta (
+	user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	document     TEXT NOT NULL,
+	filename     TEXT NOT NULL DEFAULT '',
+	title        TEXT NOT NULL DEFAULT '',
+	authors      TEXT NOT NULL DEFAULT '',
+	isbn         TEXT NOT NULL DEFAULT '',
+	asin         TEXT NOT NULL DEFAULT '',
+	series       TEXT NOT NULL DEFAULT '',
+	series_index REAL,
+	extra        TEXT NOT NULL DEFAULT '',
+	updated      TEXT NOT NULL,
+	PRIMARY KEY (user_id, document)
+);
+
+-- CrossPoint clippings (ADR 0013). A deleted clipping stays as a tombstone so
+-- that a device which has not heard yet cannot bring it back. revision orders
+-- a user's changes and is the sync cursor.
+CREATE TABLE IF NOT EXISTS clippings (
+	user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	document         TEXT NOT NULL,
+	id               TEXT NOT NULL,
+	revision         INTEGER NOT NULL,
+	spine            INTEGER NOT NULL DEFAULT 0,
+	start_page       INTEGER NOT NULL DEFAULT 0,
+	end_page         INTEGER NOT NULL DEFAULT 0,
+	pages            INTEGER NOT NULL DEFAULT 1,
+	start_word       INTEGER NOT NULL DEFAULT 0,
+	end_word         INTEGER NOT NULL DEFAULT 0,
+	words            INTEGER NOT NULL DEFAULT 0,
+	para             INTEGER,
+	chapter          TEXT NOT NULL DEFAULT '',
+	text             TEXT NOT NULL DEFAULT '',
+	created_at       INTEGER NOT NULL DEFAULT 0,
+	layout_signature INTEGER NOT NULL DEFAULT 0,
+	start_offset     INTEGER,
+	end_offset       INTEGER,
+	deleted          INTEGER NOT NULL DEFAULT 0,
+	updated_at       INTEGER NOT NULL,
+	PRIMARY KEY (user_id, document, id)
+);
+CREATE INDEX IF NOT EXISTS clippings_revision ON clippings(user_id, revision);
+
 CREATE TABLE IF NOT EXISTS read_status (
 	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -107,3 +152,9 @@ CREATE TABLE IF NOT EXISTS staging (
 	created    TEXT NOT NULL
 );
 `
+
+// migrations run in order, once each; a migration's index plus one is the
+// user_version it leaves behind.
+var migrations = []string{
+	`ALTER TABLE progress ADD COLUMN position TEXT`, // JSON; ADR 0013
+}

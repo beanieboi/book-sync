@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -185,5 +186,45 @@ func TestDevicesAndSessions(t *testing.T) {
 	}
 	if _, err := s.Session(ctx, "sid"); err != ErrNotFound {
 		t.Fatal("zero ttl session must be expired")
+	}
+}
+
+// A database from before the first migration keeps its rows and gains the
+// column, and opening it twice changes nothing.
+func TestMigrateExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "t.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := s.EnsureUser(ctx, "ben")
+	s.Close()
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE progress DROP COLUMN position`,
+		`PRAGMA user_version = 0`,
+		`INSERT INTO progress(user_id, document, progress, percentage, device, device_id, timestamp) VALUES (1, 'old', '/x', 0.4, 'd', 'D', 100)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.GetProgress(ctx, u.ID, "old")
+		if err != nil || p.Progress != "/x" || p.Position != nil {
+			t.Fatalf("%v %+v", err, p)
+		}
+		s.Close()
 	}
 }

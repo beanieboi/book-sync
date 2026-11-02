@@ -42,6 +42,11 @@
     {{if .Identifiers}}<p class="muted">{{range $k, $v := .Identifiers}}{{$k}}: {{$v}} {{end}}</p>{{end}}
     <p class="muted">Hash {{.FileHash}} · added {{fmtTime .Created}}</p>
 
+    {{if .Clippings}}
+    <h4>Clippings</h4>
+    {{range .Clippings}}<blockquote>{{.Text}}{{if .Chapter}}<footer class="muted">{{.Chapter}}</footer>{{end}}</blockquote>{{end}}
+    {{end}}
+
     <details>
       <summary>Delete</summary>
       <form method="post" action="/books/{{.ID}}/delete">

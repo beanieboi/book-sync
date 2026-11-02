@@ -1,5 +1,6 @@
 // Package kosync implements the KOReader sync protocol (ADR 0007), as spoken
-// by KOReader's kosync plugin and CrossPoint.
+// by KOReader's kosync plugin and CrossPoint, and the CrossPoint extensions to
+// it (ADR 0013): rich positions, metadata and clippings.
 package kosync
 
 import (
@@ -26,6 +27,8 @@ func (h *Handler) Mount(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/users/auth", h.authed(h.authorize))
 	mux.HandleFunc("PUT "+prefix+"/syncs/progress", h.authed(h.putProgress))
 	mux.HandleFunc("GET "+prefix+"/syncs/progress/{document}", h.authed(h.getProgress))
+	mux.HandleFunc("GET "+prefix+"/api/v1/clippings/{document}", h.authed(h.getClippings))
+	mux.HandleFunc("PUT "+prefix+"/api/v1/clippings/{document}", h.authed(h.putClippings))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -57,12 +60,20 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, u *store.Use
 }
 
 func (h *Handler) putProgress(w http.ResponseWriter, r *http.Request, u *store.User) {
-	var p store.Progress
+	// The extensions stay raw here: a bad one must not cost the client its sync.
+	var req struct {
+		store.Progress
+		Position json.RawMessage `json:"position"`
+		Metadata json.RawMessage `json:"metadata"`
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	if err != nil || json.Unmarshal(body, &p) != nil {
+	if err != nil || json.Unmarshal(body, &req) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 2003, "message": "Invalid request"})
 		return
 	}
+	p := req.Progress
+	p.Position = parsePosition(req.Position)
+	p.Meta = parseMetadata(req.Metadata)
 	p.Document = strings.TrimSpace(p.Document)
 	if p.Document == "" || len(p.Document) > 128 || p.Progress == "" || len(p.Progress) > 4096 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 2003, "message": "Invalid request"})

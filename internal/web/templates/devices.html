@@ -42,7 +42,7 @@
   <tr><td>OPDS catalog</td><td><code>{{.BaseURL}}/opds</code></td></tr>
   <tr><td>Sync server (KOReader custom sync server, CrossPoint sync URL)</td><td><code>{{.BaseURL}}/kosync</code></td></tr>
   <tr><td>Username</td><td><code>{{$.User.Name}}</code></td></tr>
-  <tr><td>CrossPoint</td><td>Server Type <strong>KoSync</strong>, Document Matching <strong>Binary</strong></td></tr>
+  <tr><td>CrossPoint</td><td>Server Type <strong>Other</strong>, Document Matching <strong>Binary</strong>, Send Metadata and Sync Clippings on</td></tr>
   <tr><td>KOReader</td><td>Document matching method <strong>binary</strong> (the default)</td></tr>
 </table>
 
@@ -50,9 +50,9 @@
 <h4>Progress for unknown files</h4>
 <p class="muted">A device sent progress for a document that matches no book: a sideloaded file, or a reader set to filename matching.</p>
 <table>
-  <thead><tr><th>Document</th><th>Device</th><th>Progress</th><th>When</th></tr></thead>
+  <thead><tr><th>Book</th><th>Document</th><th>Device</th><th>Progress</th><th>When</th></tr></thead>
   <tbody>
-  {{range .Unmatched}}<tr><td><code>{{.Document}}</code></td><td>{{.Device}}</td><td>{{pct .Pct}}</td><td>{{fmtTime .Timestamp}}</td></tr>{{end}}
+  {{range .Unmatched}}<tr><td>{{if .Title}}{{.Title}}{{if .Authors}} · {{.Authors}}{{end}}{{else}}{{.Filename}}{{end}}</td><td><code>{{.Document}}</code></td><td>{{.Device}}</td><td>{{pct .Pct}}</td><td>{{fmtTime .Timestamp}}</td></tr>{{end}}
   </tbody>
 </table>
 {{end}}

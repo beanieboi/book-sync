@@ -63,6 +63,16 @@ func TestPagesRender(t *testing.T) {
 	if w := do("GET", "/", nil); w.Code != 303 || jar[sessionCookie] == "" {
 		t.Fatalf("dev login: %d %v", w.Code, jar)
 	}
+	u, _ := st.UserByName(ctx, "ben")
+	st.AddAlias(ctx, "h", id)
+	st.PutClippings(ctx, u.ID, "h", []store.Clipping{{ID: "c", Text: "a <quote>", Chapter: "Ch"}})
+	st.PutProgress(ctx, u.ID, store.Progress{Document: "unknown", Progress: "/x", Percentage: 0.1, Device: "d", Meta: &store.DocumentMeta{Title: "Sideloaded"}})
+	if w := do("GET", "/books/1", nil); !strings.Contains(w.Body.String(), "a &lt;quote&gt;") {
+		t.Errorf("clipping not on the book page")
+	}
+	if w := do("GET", "/devices", nil); !strings.Contains(w.Body.String(), "Sideloaded") {
+		t.Errorf("unmatched title not on the devices page")
+	}
 	for _, p := range []string{"/", "/?q=book", "/?status=unread", "/?shelf=1", "/?author=Some+One", "/upload", "/devices", "/books/1", "/books/1/edit"} {
 		w := do("GET", p, nil)
 		if w.Code != 200 {

@@ -86,6 +86,11 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var err error
+	if b.Clippings, err = s.Store.BookClippings(r.Context(), user(r).ID, b.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
 	s.render(w, r, "book.html", b)
 }
 

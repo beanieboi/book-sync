@@ -38,7 +38,7 @@ from the group.
 |------------|----------------------------------------------------------|----------------------------|
 | `/`        | Web interface                                            | OIDC session               |
 | `/opds`    | OPDS 1.2 catalog                                         | HTTP Basic, device password |
-| `/kosync`  | KOReader sync: `/users/auth`, `/syncs/progress`          | `x-auth-user`/`x-auth-key` or Basic |
+| `/kosync`  | KOReader sync: `/users/auth`, `/syncs/progress`; CrossPoint clippings: `/api/v1/clippings/{document}` | `x-auth-user`/`x-auth-key` or Basic |
 
 Device passwords are created on the Devices page, one per reader, shown
 once. Both clients use the username and a device password.
@@ -46,7 +46,20 @@ once. Both clients use the username and a device password.
 | Client     | Setting                                                                  |
 |------------|--------------------------------------------------------------------------|
 | KOReader   | OPDS catalog `<host>/opds`; custom sync server `<host>/kosync`; binary document matching (default) |
-| CrossPoint | OPDS server `<host>/opds`; sync URL `<host>/kosync`; Server Type **KoSync**; Document Matching **Binary** |
+| CrossPoint | OPDS server `<host>/opds`; sync URL `<host>/kosync`; Server Type **Other**; Document Matching **Binary**; Send Metadata and Sync Clippings on |
+
+Every CrossPoint Server Type works. They differ in what the device sends:
+
+| Server Type | Progress | Rich position | Title, author, filename | ISBN, ASIN, series | Clippings |
+|-------------|----------|---------------|-------------------------|--------------------|-----------|
+| KoSync      | yes      | no            | with Send Metadata      | no                 | with Sync Clippings |
+| CrossPoint  | yes      | yes           | with Send Metadata      | no                 | with Sync Clippings |
+| Other       | yes      | yes           | with Send Metadata      | with Send Metadata | with Sync Clippings |
+
+Rich positions are returned only for the file they came from. Clippings are
+shared across a book's aliases and show on the book page. Metadata names
+unmatched documents on the Devices page. KOReader has no clippings or rich
+positions, and syncs with CrossPoint over the standard fields.
 
 ## Development
 

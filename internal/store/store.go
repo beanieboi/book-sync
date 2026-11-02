@@ -33,7 +33,36 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// migrate applies the migrations the database has not seen yet.
+func migrate(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	for i := version; i < len(migrations); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -98,6 +127,9 @@ type Book struct {
 	Status   string
 	OnShelf  bool
 	Progress float64
+
+	// Clippings is filled for the book page only.
+	Clippings []Clipping
 }
 
 func (b *Book) AuthorLine() string { return strings.Join(b.Authors, ", ") }
@@ -423,6 +455,38 @@ type Progress struct {
 	Device     string  `json:"device"`
 	DeviceID   string  `json:"device_id"`
 	Timestamp  int64   `json:"timestamp"`
+
+	// Position is CrossPoint's rich position (ADR 0013), nil from plain clients.
+	Position *Position `json:"position,omitempty"`
+	// Meta is what the client knows about the document, stored by PutProgress.
+	Meta *DocumentMeta `json:"-"`
+}
+
+// Position is CrossPoint's rich position. The page fields depend on the
+// reader's layout, so it only means something for the file it was sent from.
+type Position struct {
+	PctQ   uint32  `json:"pctQ"`
+	Spine  uint16  `json:"spine"`
+	Page   uint16  `json:"page"`
+	Pages  uint16  `json:"pages"`
+	Para   *uint16 `json:"para,omitempty"`
+	LI     *uint16 `json:"li,omitempty"`
+	Anchor string  `json:"anchor,omitempty"`
+	XPath  string  `json:"xpath,omitempty"`
+}
+
+// DocumentMeta is the bibliographic data a client sends with its progress.
+// Extra is a JSON object of the fields without a column of their own, such as
+// a CrossPoint plugin's sidecar IDs.
+type DocumentMeta struct {
+	Filename    string
+	Title       string
+	Authors     string
+	ISBN        string
+	ASIN        string
+	Series      string
+	SeriesIndex *float64
+	Extra       string
 }
 
 // PutProgress stores the row and derives the read status (ADR 0008). It
@@ -436,10 +500,39 @@ func (s *Store) PutProgress(ctx context.Context, userID int64, p Progress) (int6
 	if p.Timestamp == 0 {
 		p.Timestamp = time.Now().Unix()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id, document, progress, percentage, device, device_id, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id, document) DO UPDATE SET progress = excluded.progress, percentage = excluded.percentage, device = excluded.device, device_id = excluded.device_id, timestamp = excluded.timestamp`,
-		userID, p.Document, p.Progress, p.Percentage, p.Device, p.DeviceID, p.Timestamp); err != nil {
+	// The row is shared by the user's devices, so a write without a position
+	// clears the old one: it would describe somewhere else in the book.
+	var position sql.NullString
+	if p.Position != nil {
+		b, err := json.Marshal(p.Position)
+		if err != nil {
+			return 0, err
+		}
+		position = sql.NullString{String: string(b), Valid: true}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id, document, progress, percentage, device, device_id, timestamp, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(user_id, document) DO UPDATE SET progress = excluded.progress, percentage = excluded.percentage, device = excluded.device, device_id = excluded.device_id, timestamp = excluded.timestamp, position = excluded.position`,
+		userID, p.Document, p.Progress, p.Percentage, p.Device, p.DeviceID, p.Timestamp, position); err != nil {
 		return 0, err
+	}
+	if p.Meta != nil {
+		m := p.Meta
+		// A field the client left out keeps its stored value.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_meta(user_id, document, filename, title, authors, isbn, asin, series, series_index, extra, updated)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(user_id, document) DO UPDATE SET
+				filename = COALESCE(NULLIF(excluded.filename, ''), filename),
+				title = COALESCE(NULLIF(excluded.title, ''), title),
+				authors = COALESCE(NULLIF(excluded.authors, ''), authors),
+				isbn = COALESCE(NULLIF(excluded.isbn, ''), isbn),
+				asin = COALESCE(NULLIF(excluded.asin, ''), asin),
+				series = COALESCE(NULLIF(excluded.series, ''), series),
+				series_index = COALESCE(excluded.series_index, series_index),
+				extra = COALESCE(NULLIF(excluded.extra, ''), extra),
+				updated = excluded.updated`,
+			userID, p.Document, m.Filename, m.Title, m.Authors, m.ISBN, m.ASIN, m.Series, m.SeriesIndex, m.Extra, now()); err != nil {
+			return 0, err
+		}
 	}
 	var bookID int64
 	err = tx.QueryRowContext(ctx, `SELECT book_id FROM document_alias WHERE hash = ?`, p.Document).Scan(&bookID)
@@ -483,17 +576,25 @@ func deriveStatus(ctx context.Context, tx *sql.Tx, userID, bookID int64, pct flo
 
 // GetProgress returns the newest row among all aliases of the document's
 // book, or the row for the document itself when it matches no book (ADR 0006).
+// A rich position comes back only for the hash it was written under: another
+// alias is another file, which syncs on percentage only.
 func (s *Store) GetProgress(ctx context.Context, userID int64, document string) (*Progress, error) {
 	p := &Progress{}
-	err := s.db.QueryRowContext(ctx, `SELECT p.document, p.progress, p.percentage, p.device, p.device_id, p.timestamp FROM progress p
-		WHERE p.user_id = ? AND (p.document = ? OR p.document IN (
-			SELECT a2.hash FROM document_alias a1 JOIN document_alias a2 ON a2.book_id = a1.book_id WHERE a1.hash = ?))
-		ORDER BY p.timestamp DESC LIMIT 1`, userID, document, document).Scan(&p.Document, &p.Progress, &p.Percentage, &p.Device, &p.DeviceID, &p.Timestamp)
+	var position sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT p.document, p.progress, p.percentage, p.device, p.device_id, p.timestamp, p.position FROM progress p
+		WHERE p.user_id = ? AND `+sameBook("p.document")+`
+		ORDER BY p.timestamp DESC LIMIT 1`, userID, document, document).Scan(&p.Document, &p.Progress, &p.Percentage, &p.Device, &p.DeviceID, &p.Timestamp, &position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if position.Valid && p.Document == document {
+		p.Position = &Position{}
+		if err := json.Unmarshal([]byte(position.String), p.Position); err != nil {
+			return nil, err
+		}
 	}
 	// Answer under the hash the client asked about.
 	p.Document = document
@@ -525,14 +626,18 @@ func (s *Store) SetShelf(ctx context.Context, userID, bookID int64, on bool) err
 // book: a sideloaded file, or a client with the wrong match method.
 type Unmatched struct {
 	Document  string
+	Title     string
+	Authors   string
+	Filename  string
 	Device    string
 	Pct       float64
 	Timestamp time.Time
 }
 
 func (s *Store) UnmatchedProgress(ctx context.Context, userID int64) ([]Unmatched, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.document, p.device, p.percentage, p.timestamp FROM progress p
-		LEFT JOIN document_alias a ON a.hash = p.document WHERE p.user_id = ? AND a.hash IS NULL ORDER BY p.timestamp DESC`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.document, COALESCE(m.title, ''), COALESCE(m.authors, ''), COALESCE(m.filename, ''), p.device, p.percentage, p.timestamp FROM progress p
+		LEFT JOIN document_alias a ON a.hash = p.document
+		LEFT JOIN document_meta m ON m.user_id = p.user_id AND m.document = p.document WHERE p.user_id = ? AND a.hash IS NULL ORDER BY p.timestamp DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -541,7 +646,7 @@ func (s *Store) UnmatchedProgress(ctx context.Context, userID int64) ([]Unmatche
 	for rows.Next() {
 		var u Unmatched
 		var ts int64
-		if err := rows.Scan(&u.Document, &u.Device, &u.Pct, &ts); err != nil {
+		if err := rows.Scan(&u.Document, &u.Title, &u.Authors, &u.Filename, &u.Device, &u.Pct, &ts); err != nil {
 			return nil, err
 		}
 		u.Timestamp = time.Unix(ts, 0).UTC()
