@@ -1,0 +1,42 @@
+#!/bin/sh
+# Recomputes vendorHash (in package.nix or flake.nix, whichever has it) after
+# go.mod/go.sum changed. CI runs this on Renovate's pull requests and pushes
+# the result, since Renovate cannot run Nix usefully itself; run it by hand
+# after `go get` too. Prints the new hash if it changed, nothing if it was
+# already right. Needs sed, so run it from `nix develop` in the nixos/nix
+# image.
+set -eu
+cd "$(dirname "$0")/.."
+
+file=$(grep -l 'vendorHash = "sha256-' package.nix flake.nix 2>/dev/null | head -n 1 || true)
+if [ -z "$file" ]; then
+  echo "update-vendor-hash: no vendorHash in package.nix or flake.nix" >&2
+  exit 1
+fi
+
+nix() { command nix --extra-experimental-features 'nix-command flakes' "$@"; }
+
+if nix build .#default.goModules --no-link >/dev/null 2>&1; then
+  exit 0
+fi
+
+cp "$file" "$file.orig"
+trap 'rm -f "$file.orig" "$file.bak"' EXIT
+
+# An empty hash makes Nix fetch the modules and report the hash it got. Only
+# the go-modules derivation's mismatch counts; any other error is fatal.
+sed -i.bak 's|vendorHash = "sha256-[^"]*";|vendorHash = "";|' "$file"
+out=$(nix build .#default.goModules --no-link 2>&1 || true)
+hash=$(printf '%s\n' "$out" |
+  sed -n '/hash mismatch.*-go-modules\.drv/,/got:/ s/.*got: *\(sha256-[A-Za-z0-9+/=]*\).*/\1/p' |
+  head -n 1)
+
+if [ -z "$hash" ]; then
+  mv "$file.orig" "$file"
+  printf '%s\n' "$out" >&2
+  echo "update-vendor-hash: no go-modules hash in the nix output" >&2
+  exit 1
+fi
+
+sed -i.bak "s|vendorHash = \"\";|vendorHash = \"$hash\";|" "$file"
+echo "$hash"
