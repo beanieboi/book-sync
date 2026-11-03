@@ -51,6 +51,28 @@ jobs:
       - name: Prepare Nix
         run: echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
 
+      # Renovate cannot update vendorHash itself (its containerbase Nix has a
+      # relocated store, so no binary cache). On Renovate's pull requests, fix
+      # it here and push as the bot, which starts a new run on the fixed
+      # commit; this run fails. The commit carries Renovate's author email, so
+      # Renovate still treats the branch as its own and keeps rebasing it.
+      - name: Update vendorHash
+        if: startsWith(github.head_ref, 'renovate/')
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          # nix develop for sed and friends: the nixos/nix image has none.
+          hash=$(nix develop -c ./scripts/update-vendor-hash)
+          [ -z "$hash" ] && exit 0
+          git -c user.name='Renovate Bot' -c user.email='renovate@abwesend.com' \
+            commit -qm "Update vendorHash to $hash" flake.nix
+          git -c http.extraHeader="Authorization: basic $(printf 'renovate:%s' "$RENOVATE_TOKEN" | base64 -w0)" \
+            push -q origin "HEAD:refs/heads/$HEAD_REF"
+          echo "::error::vendorHash was stale; pushed $hash, CI continues on the new commit"
+          exit 1
+
       - name: Check formatting
         run: nix develop -c sh -c 'test -z "$(gofmt -l .)"'
 
