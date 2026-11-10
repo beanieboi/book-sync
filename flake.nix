@@ -22,7 +22,7 @@
           pname = "book-sync";
           version = "1.0.0";
           src = self;
-          vendorHash = "sha256-zafxVNQsomtOwZ3RCyAeIgBg4Aj4Pf6yD3qZt6umd+Y=";
+          vendorHash = "sha256-n+WU7qcF6NauBw9DFU4VG1fnDQ387+nibJ/uzApqehk=";
           env.CGO_ENABLED = 0;
           subPackages = [ "cmd/book-sync" ];
           ldflags = [ "-s" "-w" ];
