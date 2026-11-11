@@ -12,9 +12,7 @@ on:
 
 jobs:
   test:
-    runs-on: docker
-    container:
-      image: docker.io/nixos/nix:2.35.4
+    runs-on: nix
     steps:
       - uses: https://code.abwesend.com/actions/ci/checkout@v1
       - uses: https://code.abwesend.com/actions/ci/nix@v1
@@ -42,9 +40,7 @@ jobs:
 
   deploy:
     needs: [test]
-    runs-on: docker
-    container:
-      image: docker.io/nixos/nix:2.35.4
+    runs-on: nix
     # Forgejo issues identity tokens only when asked (ADR 0004).
     enable-openid-connect: true
     steps:
