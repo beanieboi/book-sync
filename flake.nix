@@ -12,13 +12,19 @@
         "aarch64-darwin"
       ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # Go's major.minor in .mise.toml (Renovate bumps it) picks the nixpkgs
+      # toolchain: 1.27.3 builds with go_1_27.
+      goFor =
+        pkgs:
+        pkgs."go_${nixpkgs.lib.replaceStrings [ "." ] [ "_" ] (nixpkgs.lib.versions.majorMinor (nixpkgs.lib.importTOML ./.mise.toml).tools.go)}";
+      buildGoModuleFor = pkgs: pkgs.buildGoModule.override { go = goFor pkgs; };
     in
     {
       # The runtime starts the one executable in $out/bin as a dynamic
       # application: PORT, STATE_DIR and the secrets from the environment.
       packages = forAll (pkgs: rec {
         default = book-sync;
-        book-sync = pkgs.buildGo127Module {
+        book-sync = buildGoModuleFor pkgs {
           pname = "book-sync";
           version = "1.0.0";
           src = self;
