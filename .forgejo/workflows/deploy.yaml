@@ -1,30 +1,8 @@
-# Reference deploy workflow for Forgejo Actions (Codeberg or self-hosted),
-# ADR 0020. Place it at .forgejo/workflows/deploy.yaml.
-#
-# Set the repository variable RUNTIME_DEPLOY_URL (Settings, Actions,
-# Variables) to the deploy URL origin the operator gives you (`runtime info`),
-# e.g. https://deploy.example.org. It is a plain variable, not a secret. The
-# identity token Forgejo issues to this job proves which repository and ref
-# built the closure; the runtime verifies it against the forge's public keys.
-# When the runner shares a network with the runtime, the optional variable
-# RUNTIME_DEPLOY_ENDPOINT (e.g. http://apps.internal:8080) makes the upload
-# go there directly instead of out through the load balancer (ADR 0023).
-#
-# The job runs in the nixos/nix image, so Nix needs no installation. That
-# image has no Node, so actions/checkout cannot run; the first step clones
-# the repository with git instead, using the FORGEJO_* variables Forgejo
-# injects into every step (server URL, repository, commit, job token). The
-# application name defaults to the repository name.
-# The first run of a new repository ends with 403 and a pending request id by
-# design: the operator approves it once (`runtime approve <id> --hostname ...`),
-# then re-runs the job.
-#
-# The job also runs on pull requests, but there it stops after the build: the
-# export, the token and the deploy happen on pushes to main only. That gives
-# every pull request a check (Renovate waits for it before automerging)
-# without a second workflow. Tests belong in this file as further jobs, with
-# `needs:` on the deploy job, so a failing test blocks the deploy; Forgejo
-# has no workflow_run trigger, so a separate ci workflow could not gate it.
+# Builds on every pull request (the check Renovate waits for) and deploys to
+# the runtime on pushes to main, with the shared actions from actions/ci
+# (ADR 0020). Tests go here as further jobs that deploy `needs:`; Forgejo has
+# no workflow_run, so a separate workflow could not gate the deploy. Keep the
+# file name and the job name: the deployer rule pins deploy.yaml on main.
 name: deploy
 
 on:
@@ -38,40 +16,17 @@ jobs:
     container:
       image: docker.io/nixos/nix:2.35.4
     steps:
-      - name: Check out
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$PWD"
-          git init -q .
-          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
-          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
-            fetch -q --depth 1 origin "$FORGEJO_SHA"
-          git checkout -q FETCH_HEAD
-
-      - name: Prepare Nix
-        run: echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
+      - uses: https://code.abwesend.com/actions/ci/checkout@v1
+      - uses: https://code.abwesend.com/actions/ci/nix@v1
 
       # Renovate cannot update vendorHash itself (its containerbase Nix has a
-      # relocated store, so no binary cache). On Renovate's pull requests, fix
-      # it here and push as the bot, which starts a new run on the fixed
-      # commit; this run fails. The commit carries Renovate's author email, so
-      # Renovate still treats the branch as its own and keeps rebasing it.
-      - name: Update vendorHash
-        if: startsWith(github.head_ref, 'renovate/')
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
-        run: |
-          set -euo pipefail
-          # nix develop for sed and friends: the nixos/nix image has none.
-          hash=$(nix develop -c ./scripts/update-vendor-hash)
-          [ -z "$hash" ] && exit 0
-          git -c user.name='Renovate Bot' -c user.email='renovate@abwesend.com' \
-            commit -qm "Update vendorHash to $hash" flake.nix
-          git -c http.extraHeader="Authorization: basic $(printf 'renovate:%s' "$RENOVATE_TOKEN" | base64 -w0)" \
-            push -q origin "HEAD:refs/heads/$HEAD_REF"
-          echo "::error::vendorHash was stale; pushed $hash, CI continues on the new commit"
-          exit 1
+      # relocated store, so no binary cache); this fixes it on its branches.
+      - uses: https://code.abwesend.com/actions/ci/renovate-fixup@v1
+        with:
+          run: nix develop -c ./scripts/update-vendor-hash
+          files: flake.nix
+          message: Update vendorHash
+          token: ${{ secrets.RENOVATE_TOKEN }}
 
       - name: Check formatting
         run: nix develop -c sh -c 'test -z "$(gofmt -l .)"'
@@ -93,92 +48,6 @@ jobs:
     # Forgejo issues identity tokens only when asked (ADR 0004).
     enable-openid-connect: true
     steps:
-      - name: Check out
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$PWD"
-          git init -q .
-          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
-          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
-            fetch -q --depth 1 origin "$FORGEJO_SHA"
-          git checkout -q FETCH_HEAD
-
-      - name: Prepare Nix
-        run: |
-          set -euo pipefail
-          echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
-          # Installing into the image's profile replaces it, so curl has to be
-          # named again or it vanishes.
-          nix-env -iA nixpkgs.jq nixpkgs.curl >/dev/null
-
-      - name: Build the default package
-        id: build
-        run: |
-          set -euo pipefail
-          out=$(nix build .#default --no-link --print-out-paths)
-          echo "store_path=$out" >> "$FORGEJO_OUTPUT"
-          echo "built $out"
-
-      - name: Export the closure
-        if: forgejo.event_name == 'push'
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/closure
-          nix copy --to 'file:///tmp/closure?compression=zstd' "${{ steps.build.outputs.store_path }}"
-          tar -C /tmp/closure -cf /tmp/closure.tar .
-          ls -l /tmp/closure.tar
-
-      - name: Request an identity token for the runtime
-        if: forgejo.event_name == 'push'
-        id: token
-        run: |
-          set -euo pipefail
-          aud="${{ vars.RUNTIME_DEPLOY_URL || 'https://deploy.abwesend.com' }}"
-          aud="${aud%/}"
-          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -r .value)
-          echo "::add-mask::$token"
-          echo "token=$token" >> "$FORGEJO_OUTPUT"
-
-      - name: Deploy
-        if: forgejo.event_name == 'push'
-        env:
-          RUNTIME_APP: ${{ forgejo.event.repository.name }}
-          RUNTIME_TOKEN: ${{ steps.token.outputs.token }}
-          STORE_PATH: ${{ steps.build.outputs.store_path }}
-          # Where to post. Runners on the runtime's own network set
-          # RUNTIME_DEPLOY_ENDPOINT to its internal address (ADR 0023); the
-          # audience above stays the public URL either way.
-          DEPLOY_ENDPOINT: ${{ vars.RUNTIME_DEPLOY_ENDPOINT || 'http://apps.internal:8080' }}
-        run: |
-          set -uo pipefail
-          status=$(curl -sS -o /tmp/response.json -w '%{http_code}' \
-            -X POST "${DEPLOY_ENDPOINT%/}/deploy" \
-            -H "Authorization: Bearer $RUNTIME_TOKEN" \
-            -H "Runtime-App: $RUNTIME_APP" \
-            -H "Runtime-Store-Path: $STORE_PATH" \
-            -H "Content-Type: application/x-tar" \
-            -H "Expect: 100-continue" \
-            --max-time 660 \
-            --data-binary @/tmp/closure.tar)
-          echo "HTTP $status"
-          jq . /tmp/response.json || cat /tmp/response.json
-          case "$status" in
-            200)
-              echo "deployed $RUNTIME_APP generation $(jq -r .generation /tmp/response.json) (noop=$(jq -r .noop /tmp/response.json))"
-              ;;
-            403)
-              echo "::error::not authorised: pending request $(jq -r .pending_id /tmp/response.json); operator: $(jq -r .next /tmp/response.json)"
-              exit 1
-              ;;
-            500)
-              echo "::error::$(jq -r .code /tmp/response.json): $(jq -r .message /tmp/response.json)"
-              echo "--- application log ---"
-              jq -r '.log[]?' /tmp/response.json
-              exit 1
-              ;;
-            *)
-              echo "::error::$(jq -r .code /tmp/response.json 2>/dev/null): $(jq -r .message /tmp/response.json 2>/dev/null)"
-              exit 1
-              ;;
-          esac
+      - uses: https://code.abwesend.com/actions/ci/checkout@v1
+      - uses: https://code.abwesend.com/actions/ci/nix@v1
+      - uses: https://code.abwesend.com/actions/ci/runtime-deploy@v1
