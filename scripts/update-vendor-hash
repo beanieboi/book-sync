@@ -16,9 +16,10 @@ fi
 
 nix() { command nix --extra-experimental-features 'nix-command flakes' "$@"; }
 
-if nix build .#default.goModules --no-link >/dev/null 2>&1; then
-  exit 0
-fi
+# Always recompute: goModules is a fixed-output derivation, so with an
+# unchanged vendorHash `nix build` is satisfied by the old output if the store
+# still has it, and stale modules pass for current ones.
+old=$(sed -n 's|.*vendorHash = "\(sha256-[^"]*\)";.*|\1|p' "$file" | head -n 1)
 
 cp "$file" "$file.orig"
 trap 'rm -f "$file.orig" "$file.bak"' EXIT
@@ -36,6 +37,11 @@ if [ -z "$hash" ]; then
   printf '%s\n' "$out" >&2
   echo "update-vendor-hash: no go-modules hash in the nix output" >&2
   exit 1
+fi
+
+if [ "$hash" = "$old" ]; then
+  mv "$file.orig" "$file"
+  exit 0
 fi
 
 sed -i.bak "s|vendorHash = \"\";|vendorHash = \"$hash\";|" "$file"
