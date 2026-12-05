@@ -2,7 +2,7 @@ module code.abwesend.com/homelab/book-sync
 
 go 1.27
 
-require modernc.org/sqlite v1.62.0
+require modernc.org/sqlite v1.64.0
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
